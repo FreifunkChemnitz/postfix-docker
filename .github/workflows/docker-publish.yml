@@ -1,0 +1,116 @@
+name: Build and Publish Container
+
+on:  # yamllint disable-line rule:truthy
+  push:
+    branches:
+      - main
+    paths:
+      - 'Dockerfile'
+      - 'docker-entrypoint.sh'
+      - '.dockerignore'
+      - '.github/workflows/docker-publish.yml'
+  pull_request:
+    paths:
+      - 'Dockerfile'
+      - 'docker-entrypoint.sh'
+      - '.dockerignore'
+      - '.github/workflows/docker-publish.yml'
+  # Weekly rebuild picks up Alpine security fixes and Postfix patch releases.
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  build:
+    name: Build, test and push image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build test image (amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: postfix-docker:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test
+        id: test
+        run: |
+          docker run --rm postfix-docker:ci sh -c \
+            'postconf -m | grep -qx mysql && postconf -m | grep -qx pcre && postfix check'
+
+          cid="$(docker run -d postfix-docker:ci)"
+          trap 'docker logs "$cid"; docker rm -f "$cid" >/dev/null' EXIT
+          for _ in $(seq 1 20); do
+            banner="$(docker exec "$cid" sh -c '(sleep 1; printf "QUIT\r\n") | nc -w 3 127.0.0.1 25' 2>/dev/null | head -n1 || true)"
+            case "$banner" in 220*) break ;; esac
+            sleep 1
+          done
+          echo "banner: ${banner}"
+          case "$banner" in 220*) ;; *) echo "::error::no SMTP banner"; exit 1 ;; esac
+
+          version="$(docker run --rm postfix-docker:ci postconf -h mail_version)"
+          alpine="$(docker run --rm postfix-docker:ci cat /etc/alpine-release)"
+          echo "postfix=${version}"            >> "$GITHUB_OUTPUT"
+          echo "series=${version%.*}"          >> "$GITHUB_OUTPUT"
+          echo "alpine=${alpine}"              >> "$GITHUB_OUTPUT"
+          echo "::notice::Postfix ${version} on Alpine ${alpine}"
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=latest
+            type=raw,value=${{ steps.test.outputs.postfix }}
+            type=raw,value=${{ steps.test.outputs.series }}
+            type=raw,value=${{ steps.test.outputs.postfix }}-alpine${{ steps.test.outputs.alpine }}
+            type=sha,format=short
+          labels: |
+            org.opencontainers.image.title=Postfix
+            org.opencontainers.image.description=Minimal Postfix ${{ steps.test.outputs.postfix }} image on Alpine ${{ steps.test.outputs.alpine }}
+            org.opencontainers.image.version=${{ steps.test.outputs.postfix }}
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push (multi-arch)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          pull: true
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
