@@ -2,7 +2,7 @@
 # The deployment mounts main.cf, master.cf and lookup tables into /etc/postfix.
 
 # Pinned to an exact release so builds are reproducible; Dependabot bumps it.
-FROM alpine:3.24.4
+FROM alpine:3.25.0
 
 # Postfix release series to install. Patch releases and Alpine package rebuilds
 # within the series are picked up on every (scheduled) rebuild; a new series is
