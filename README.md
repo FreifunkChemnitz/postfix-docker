@@ -11,7 +11,7 @@ docker pull ghcr.io/freifunkchemnitz/postfix-docker:3.11
 
 ## Contents
 
-- Alpine `3.24.x` with `postfix`, `postfix-mysql`, `postfix-pcre`, `ca-certificates`, `tzdata`
+- Alpine `3.25.x` with `postfix`, `postfix-mysql`, `postfix-pcre`, `ca-certificates`, `tzdata`
 - Map types: `mysql`, `pcre`, `lmdb` (default), `texthash`, `inline`, `regexp`, `cidr`, … (`postconf -m`)
 - No SASL server: authenticate via Dovecot (`smtpd_sasl_type = dovecot`, TCP to the Dovecot container)
 - No DKIM: sign via a milter (e.g. Rspamd)
@@ -22,7 +22,7 @@ docker pull ghcr.io/freifunkchemnitz/postfix-docker:3.11
 |---|---|
 | `3.11.8` | exact Postfix version, rebuilt weekly with Alpine fixes |
 | `3.11` | latest patch release of the series |
-| `3.11.8-alpine3.24.4` | exact Postfix and Alpine version |
+| `3.11.8-alpine3.25.0` | exact Postfix and Alpine version |
 | `latest` | latest build from `main` |
 | `sha-<commit>` | build of a specific commit |
 
